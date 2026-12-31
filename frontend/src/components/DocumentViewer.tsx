@@ -335,7 +335,7 @@ export const DocumentViewer: React.FC<Props> = ({
 
               <div className="flex items-center justify-between text-[10.5px] text-slate-500 font-mono">
                 <span className="inline-flex items-center gap-1">
-                  <Eye className="w-3 h-3" /> Calibrated Dual-Pass OCR + Vision Check Active
+                  <Eye className="w-3 h-3" /> Native Text vs. Vision Agreement Check
                 </span>
                 <span>VGM CUTOFF VERIFICATION</span>
               </div>

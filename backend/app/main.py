@@ -69,7 +69,9 @@ class ChaseRequest(BaseModel):
 
 
 class GuardrailCreateRequest(BaseModel):
-    prompt_text: str
+    prompt_text: str = ""
+    rule_type: str = "max_value_hold"
+    threshold_usd: float | None = None
     actor: str = "Dana R. (Ops Lead)"
 
 
@@ -124,25 +126,32 @@ def api_list_guardrails(workspace_id: str = "ws_default"):
 
 @app.post("/api/guardrails")
 def api_add_guardrail(req: GuardrailCreateRequest, workspace_id: str = "ws_default"):
-    """Parse natural-language operational rule ('Hold shipments over $40k...') and apply live."""
+    """
+    Constrained policy builder: creates a deterministic shipment-value approval hold
+    (explicit threshold_usd or parsed numeric USD threshold) and applies it live.
+    """
     txt = req.prompt_text.strip()
-    if not txt:
-        raise HTTPException(status_code=400, detail="Prompt text required")
+    threshold = req.threshold_usd
+    if threshold is None and txt:
+        num_match = re.search(r"\$?\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*(k|K)?", txt)
+        if num_match:
+            raw_val = float(num_match.group(1).replace(",", ""))
+            if num_match.group(2):
+                raw_val *= 1000.0
+            threshold = raw_val
 
-    num_match = re.search(r"\$?\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*(k|K)?", txt)
-    threshold = None
-    rule_type = "custom"
-    if num_match:
-        raw_val = float(num_match.group(1).replace(",", ""))
-        if num_match.group(2):
-            raw_val *= 1000.0
-        threshold = raw_val
-        rule_type = "max_value_hold"
+    if threshold is None or threshold <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Currently supported policy type is a Shipment Value Hold. Provide a positive USD threshold (e.g. 45000).",
+        )
+
+    label = txt or f"Hold shipments above ${threshold:,.0f} for senior partner sign-off before ERP posting."
 
     rule = GuardrailRule(
         id=f"gr_{uuid.uuid4().hex[:6]}",
-        prompt_text=txt,
-        rule_type=rule_type,
+        prompt_text=label,
+        rule_type="max_value_hold",
         threshold_usd=threshold,
         active=True,
         created_by=req.actor,
@@ -153,7 +162,7 @@ def api_add_guardrail(req: GuardrailCreateRequest, workspace_id: str = "ws_defau
         run_id="guardrails",
         actor=req.actor,
         action="guardrail_added",
-        details=txt,
+        details=f"max_value_hold > ${threshold:,.0f} | {label}",
     )
 
     # Re-evaluate active trade shipments so the guardrail shows up live
@@ -178,19 +187,26 @@ def api_add_guardrail(req: GuardrailCreateRequest, workspace_id: str = "ws_defau
 
 @app.get("/api/metrics/backtest")
 def api_backtest_metrics(workspace_id: str = "ws_default"):
+    """
+    Returns live workspace queue counts alongside ILLUSTRATIVE / SIMULATED demo
+    backtest figures. These historical backtest figures are placeholders for UI
+    demonstration and are NOT measured from a live customer dataset yet.
+    """
     runs = store.list_runs(workspace_id)
     total_risk = sum(r.summary.get("estimated_risk_usd", 0.0) for r in runs)
     avg_review = (
         round(sum(r.review_minutes for r in runs) / len(runs), 1) if runs else 3.1
     )
     return {
+        "is_simulated_demo": True,
+        "disclaimer": "Illustrative demo backtest figures — not measured on a live historical customer dataset yet.",
         "live_queue_count": len(runs),
         "live_risk_caught_usd": round(total_risk, 2),
         "median_review_minutes": avg_review,
         "target_review_minutes": 5.0,
         "consecutive_backtest": {
             "sample_size": 100,
-            "dataset_type": "100 Consecutive Uncorrected Drafts (Unbiased)",
+            "dataset_type": "Simulated Target: 100 Consecutive Uncorrected Drafts",
             "false_alarm_rate_per_shipment": 0.18,
             "go_no_go_limit": 0.25,
             "median_review_minutes": 3.4,
@@ -201,7 +217,7 @@ def api_backtest_metrics(workspace_id: str = "ws_default"):
             "errors_caught": 63,
             "observed_recall_pct": 98.4,
             "ci_95_lower_bound_pct": 91.6,
-            "note": "Proving >98% recall at 95% confidence requires ~150 errors with 0 misses.",
+            "note": "Illustrative demo target. Proving >98% recall at 95% confidence requires ~150 real historical errors with 0 misses.",
         },
         "port_cutoffs": [
             {"terminal": "Nhava Sheva (INNSA)", "cutoff": "17:00 IST", "ready_pct": 78, "jobs": "14 / 18 cleared"},
@@ -272,7 +288,11 @@ def api_run_demo(pack_id: str = "trade_freight", workspace_id: str = "ws_default
 
 @app.post("/api/runs/{run_id}/chase")
 def api_send_amendment_chase(run_id: str, req: ChaseRequest):
-    """Step 3 of Loop: Dispatch amendment request to shipper/carrier & move job to CHASE stage."""
+    """
+    DEMO SIMULATION: Records an outbound amendment notice in local SQLite and
+    moves the job to CHASE stage. Does NOT send a live external email or WhatsApp
+    message yet (live Postmark/WhatsApp Cloud API delivery is Phase 2).
+    """
     run = store.get_run(run_id)
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
@@ -283,8 +303,8 @@ def api_send_amendment_chase(run_id: str, req: ChaseRequest):
     run.messages.append(
         ThreadMessage(
             id=f"msg_{uuid.uuid4().hex[:6]}",
-            channel=req.channel,
-            sender=f"SupplyOps AI (Approved by {req.actor})",
+            channel=f"{req.channel} (Simulated)",
+            sender=f"Cutline Demo (Logged by {req.actor})",
             role="outbound",
             timestamp=now_lbl,
             subject=f"URGENT Pre-Cutoff Amendment — {run.reference_code}",
@@ -296,8 +316,8 @@ def api_send_amendment_chase(run_id: str, req: ChaseRequest):
         TimelineEvent(
             time_label=now_lbl,
             actor=req.actor,
-            title=f"Amendment chase sent via {req.channel}",
-            detail=f"To: {req.recipient}",
+            title=f"Simulated amendment chase logged ({req.channel})",
+            detail=f"To: {req.recipient} · Local SQLite demo log (no external send)",
             tone="action",
         )
     )
@@ -306,8 +326,8 @@ def api_send_amendment_chase(run_id: str, req: ChaseRequest):
         workspace_id=run.workspace_id,
         run_id=run.run_id,
         actor=req.actor,
-        action="amendment_chase_sent",
-        details=f"Dispatched amendment notice via {req.channel} for {run.reference_code}",
+        action="amendment_chase_simulated",
+        details=f"Logged simulated amendment notice ({req.channel}) for {run.reference_code}",
     )
     return run
 
@@ -315,9 +335,10 @@ def api_send_amendment_chase(run_id: str, req: ChaseRequest):
 @app.post("/api/runs/{run_id}/simulate-revised")
 def api_simulate_revised_documents(run_id: str):
     """
-    Interactive Demo Superpower: Simulates carrier & CHA returning corrected Draft BL
-    and ICEGATE Checklist, automatically re-runs deterministic Python rules, and flips
-    the shipment to 100% GREEN (READY TO POST).
+    DEMO SIMULATION ONLY: Mutates the stored packet to align Draft BL & ICEGATE
+    Checklist values and re-runs deterministic Python rules — ALWAYS reapplying
+    all active workspace guardrails so approval holds cannot be bypassed.
+    Does not ingest a real uploaded v2 PDF.
     """
     run = store.get_run(run_id)
     if not run:
@@ -347,11 +368,12 @@ def api_simulate_revised_documents(run_id: str):
         pkt.icegate_checklist.gross_weight_kg = pkt.packing_list.gross_weight_kg
 
     ws = store.get_workspace(run.workspace_id)
+    active_guardrails = store.list_guardrails(run.workspace_id)
     discs, draft = run_trade_rules(
         pkt,
         enable_lc=ws.modules.optional_lc_checks,
         enable_icegate=ws.modules.icegate_checklist,
-        guardrails=[],  # Clear holds upon verified revision
+        guardrails=active_guardrails,
     )
     summary = summarize_discrepancies(discs)
     now_lbl = datetime.now().strftime("%I:%M %p")
@@ -360,44 +382,51 @@ def api_simulate_revised_documents(run_id: str):
     run.discrepancies = discs
     run.summary = summary
     run.draft_amendment_message = draft
-    run.stage = PipelineStage.READY
-    run.status = ApprovalStatus.APPROVED
-    for fc in run.field_confidences:
-        fc.needs_human_glance = False
-        fc.dual_pass_agreed = True
-        fc.ocr_confidence = max(fc.ocr_confidence, 0.99)
+    has_warnings = summary.get("warning_count", 0) > 0
+    run.stage = PipelineStage.READY if summary["critical_count"] == 0 else PipelineStage.VERIFY
+    run.status = ApprovalStatus.PENDING_REVIEW if has_warnings else ApprovalStatus.APPROVED
 
     run.messages.append(
         ThreadMessage(
             id=f"msg_{uuid.uuid4().hex[:6]}",
-            channel="Email",
-            sender="Carrier & CHA Docs Desk",
+            channel="Email (Simulated)",
+            sender="Carrier & CHA Docs Desk (Demo Simulation)",
             role="inbound",
             timestamp=now_lbl,
             subject=f"RE: Amended Draft BL & Checklist — {run.reference_code}",
-            body="Attached revised Draft BL and updated ICEGATE Checklist (weights, carton count, exact invoice slashes, and RODTEPY updated).",
+            body="Simulated revised Draft BL and updated ICEGATE Checklist applied (weights, package count, exact invoice slashes, and RODTEPY aligned).",
             attachments=[
-                f"Amended_BL_{pkt.bill_of_lading.bl_number}_v2.pdf",
-                "Amended_ICEGATE_Checklist_v2.pdf",
+                f"Simulated_BL_{pkt.bill_of_lading.bl_number}_v2.pdf",
+                "Simulated_ICEGATE_Checklist_v2.pdf",
             ],
         )
     )
     run.timeline.append(
         TimelineEvent(
             time_label=now_lbl,
-            actor="SupplyOps AI",
-            title="Revised documents auto-ingested & verified 100% CLEAN",
-            detail=f"All {summary['total_checks']} deterministic checks passed · Ready for {run.erp_target}",
-            tone="good",
+            actor="Cutline Demo",
+            title=(
+                "Simulated revised packet re-checked (Policy hold active)"
+                if has_warnings
+                else "Simulated revised packet re-checked — 0 critical blockers"
+            ),
+            detail=(
+                f"{summary['passed_count']}/{summary['total_checks']} passed · "
+                f"{summary['warning_count']} policy/LC warning(s) still require sign-off"
+            ),
+            tone="action" if has_warnings else "good",
         )
     )
     store.save_run(run)
     store.log_audit(
         workspace_id=run.workspace_id,
         run_id=run.run_id,
-        actor="SupplyOps AI",
-        action="revised_packet_verified",
-        details=f"{run.reference_code} cleared all checks after amendment reply",
+        actor="Cutline Demo",
+        action="simulated_revision_rechecked",
+        details=(
+            f"{run.reference_code} re-evaluated with {len(active_guardrails)} active guardrail(s) "
+            f"-> {summary['critical_count']} critical, {summary['warning_count']} warning(s)"
+        ),
     )
     return run
 
@@ -490,25 +519,38 @@ async def api_reconcile_upload(
         raise HTTPException(status_code=400, detail="slot_keys count must match files count.")
 
     extracted: Dict[str, Any] = {"reference_code": reference_code}
+    field_confidences = []
     for slot_key, upload in zip(slot_keys, files):
         if slot_key not in pack.doc_schemas:
             raise HTTPException(status_code=400, detail=f"Invalid slot '{slot_key}'")
         file_bytes = await upload.read()
         try:
-            parsed = extract_structured_document(
+            parsed, slot_confs = extract_structured_document(
                 file_bytes=file_bytes,
                 filename=upload.filename or f"{slot_key}.pdf",
                 schema_cls=pack.doc_schemas[slot_key],
                 doc_label=slot_key.replace("_", " ").title(),
+                doc_key=slot_key,
             )
             extracted[slot_key] = parsed.model_dump()
+            field_confidences.extend(slot_confs)
         except RuntimeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Extraction failed: {exc}") from exc
 
     validated = pack.packet_schema.model_validate(extracted)
-    discrepancies, draft_msg = pack.run_rules(validated)
+    ws = store.get_workspace(workspace_id)
+    active_guardrails = store.list_guardrails(workspace_id)
+    if pack_id == "trade_freight":
+        discrepancies, draft_msg = run_trade_rules(
+            validated,
+            enable_lc=ws.modules.optional_lc_checks,
+            enable_icegate=ws.modules.icegate_checklist,
+            guardrails=active_guardrails,
+        )
+    else:
+        discrepancies, draft_msg = pack.run_rules(validated)
     summary = summarize_discrepancies(discrepancies)
     inv = getattr(validated, "commercial_invoice", None)
 
@@ -522,6 +564,7 @@ async def api_reconcile_upload(
         corridor="LIVE UPLOAD",
         summary=summary,
         discrepancies=discrepancies,
+        field_confidences=field_confidences,
         extracted_documents=validated.model_dump(),
         draft_amendment_message=draft_msg,
     )

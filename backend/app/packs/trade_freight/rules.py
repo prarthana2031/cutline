@@ -10,6 +10,17 @@ from app.core.models import Discrepancy, GuardrailRule, Severity
 from .schemas import TradePacket
 
 
+# Indicative chapter-level RoDTEP rates for demo verification only.
+# Production deployments MUST load the official DGFT Appendix 4R ITC-HS schedule
+# validated by a licensed CHA / trade-compliance specialist.
+INDICATIVE_RODTEP_CHAPTER_RATES = {
+    "61": Decimal("0.024"),  # Knitted apparel & clothing accessories
+    "62": Decimal("0.024"),  # Woven apparel
+    "63": Decimal("0.022"),  # Made-up textile articles
+    "87": Decimal("0.010"),  # Auto components / vehicles
+}
+
+
 def _parse_iso_date(value: str) -> date | None:
     try:
         return date.fromisoformat((value or "").strip()[:10])
@@ -153,7 +164,41 @@ def run_trade_rules(
             )
         )
 
-    # 4. Package / Carton Count Across Shipping Docs
+    # 4. Exporter & Consignee Identity Match (Invoice <-> Draft BL)
+    exp_ok, exp_score = fuzzy_name_match(inv.exporter_name, bl.shipper_name, 80)
+    con_ok, con_score = fuzzy_name_match(inv.consignee_name, bl.consignee_name, 80)
+    if not (exp_ok and con_ok):
+        results.append(
+            Discrepancy(
+                rule_id="TRD-004",
+                title="Shipper / Consignee Party Name Mismatch",
+                severity=Severity.CRITICAL,
+                documents=["Commercial Invoice", "Draft BL"],
+                target_doc_key="bill_of_lading",
+                field="consignee_name",
+                expected=f"{inv.exporter_name} -> {inv.consignee_name}",
+                actual=f"{bl.shipper_name} -> {bl.consignee_name} (scores: {exp_score}/{con_score})",
+                message="Exporter or Consignee name diverges between Commercial Invoice and Draft BL.",
+                estimated_risk_usd=800.0,
+                suggested_action="Align legal Shipper and Consignee names across Invoice and Draft BL.",
+            )
+        )
+    else:
+        results.append(
+            Discrepancy(
+                rule_id="TRD-004",
+                title="Shipper & Consignee Alignment",
+                severity=Severity.PASS,
+                documents=["Commercial Invoice", "Draft BL"],
+                target_doc_key="bill_of_lading",
+                field="consignee_name",
+                expected=inv.consignee_name,
+                actual=bl.consignee_name,
+                message="Shipper and Consignee party names match across Invoice and Draft BL.",
+            )
+        )
+
+    # 5. Package / Carton Count Across Shipping Docs
     if not (inv.total_packages == pkl.total_packages == bl.total_packages):
         results.append(
             Discrepancy(
@@ -185,7 +230,7 @@ def run_trade_rules(
             )
         )
 
-    # 5. HS / HSN Tariff Code Format (8-digit Indian ITC-HS / 6-10 digit global)
+    # 6. HS / HSN Tariff Code Format Check (Numeric Length Only — Not Legal Classification)
     bad_hs = []
     for item in inv.line_items:
         digits = re.sub(r"[\s.\-]", "", item.hs_code or "")
@@ -195,30 +240,30 @@ def run_trade_rules(
         results.append(
             Discrepancy(
                 rule_id="TRD-006",
-                title="Malformed HS / HSN Tariff Classification",
+                title="Malformed HS / HSN Numeric Code Format",
                 severity=Severity.CRITICAL,
                 documents=["Commercial Invoice"],
                 target_doc_key="commercial_invoice",
                 field="hs_code",
-                expected="Valid 8-digit HSN / HTS numeric code",
+                expected="6, 8, or 10-digit numeric HS/HSN code",
                 actual="; ".join(bad_hs),
-                message="Invalid tariff code fails electronic customs gateway validation.",
+                message="HS code format check failed (numeric length validation; legal tariff classification still requires CHA review).",
                 estimated_risk_usd=650.0,
-                suggested_action="Correct 8-digit ITC-HS code on Commercial Invoice & Checklist.",
+                suggested_action="Correct numeric ITC-HS code format on Commercial Invoice & Checklist.",
             )
         )
     else:
         results.append(
             Discrepancy(
                 rule_id="TRD-006",
-                title="HS / HSN Tariff Codes",
+                title="HS / HSN Code Format Check",
                 severity=Severity.PASS,
                 documents=["Commercial Invoice"],
                 target_doc_key="commercial_invoice",
                 field="hs_code",
-                expected="8-digit numeric ITC-HS",
+                expected="6/8/10-digit numeric format",
                 actual=", ".join(i.hs_code for i in inv.line_items),
-                message="All line items carry valid numeric HS tariff codes.",
+                message="All line items carry valid numeric HS code format (format check only).",
             )
         )
 
@@ -255,24 +300,37 @@ def run_trade_rules(
                 )
             )
 
-        if chk.rodtep_flag.strip().upper() != "RODTEPY":
-            est_scrip = round(float(actual_grand) * 0.022, 2)
+        # Check indicative chapter eligibility before flagging RODTEPN,
+        # and calculate indicative scrip on FOB value (not CIF grand_total).
+        eligible_rates = [
+            INDICATIVE_RODTEP_CHAPTER_RATES[re.sub(r"\D", "", item.hs_code or "")[:2]]
+            for item in inv.line_items
+            if re.sub(r"\D", "", item.hs_code or "")[:2] in INDICATIVE_RODTEP_CHAPTER_RATES
+        ]
+        if eligible_rates and chk.rodtep_flag.strip().upper() != "RODTEPY":
+            fob_basis = to_decimal(chk.fob_value_usd) if chk.fob_value_usd > 0 else computed_subtotal
+            indicative_rate = max(eligible_rates)
+            est_scrip = float((fob_basis * indicative_rate).quantize(Decimal("0.01")))
             results.append(
                 Discrepancy(
                     rule_id="ICE-RODTEP",
-                    title="RoDTEP Export Incentive Disabled on Draft Checklist",
+                    title="RoDTEP Export Incentive Disabled on Eligible Chapter",
                     severity=Severity.CRITICAL,
                     documents=["ICEGATE Checklist"],
                     target_doc_key="icegate_checklist",
                     field="rodtep_flag",
-                    expected="RODTEPY (Eligible Chapter)",
+                    expected="RODTEPY (Verify DGFT Appendix 4R)",
                     actual=chk.rodtep_flag,
-                    message="Filing EGM with RODTEPN permanently forfeits RoDTEP duty credit scrip (~2.2% of FOB value).",
+                    message=(
+                        f"Filing EGM with RODTEPN risks forfeiting RoDTEP scrip on eligible HS chapters "
+                        f"(indicative ~{float(indicative_rate * 100):.1f}% of FOB ${float(fob_basis):,.2f}; "
+                        f"confirm exact ITC-HS rate in DGFT Appendix 4R)."
+                    ),
                     estimated_risk_usd=est_scrip,
-                    suggested_action="Flip RoDTEP declaration to 'RODTEPY' on CHA checklist prior to filing.",
+                    suggested_action="Verify HS eligibility in DGFT Appendix 4R and set RoDTEP to 'RODTEPY' prior to filing.",
                 )
             )
-        else:
+        elif eligible_rates:
             results.append(
                 Discrepancy(
                     rule_id="ICE-RODTEP",
@@ -283,7 +341,21 @@ def run_trade_rules(
                     field="rodtep_flag",
                     expected="RODTEPY",
                     actual=chk.rodtep_flag,
-                    message="RoDTEP export incentive properly claimed on checklist.",
+                    message="RoDTEP export incentive claimed on checklist (verify final rate against Appendix 4R).",
+                )
+            )
+        else:
+            results.append(
+                Discrepancy(
+                    rule_id="ICE-RODTEP",
+                    title="RoDTEP Eligibility Not Flagged (Non-Listed Chapter)",
+                    severity=Severity.PASS,
+                    documents=["ICEGATE Checklist"],
+                    target_doc_key="icegate_checklist",
+                    field="rodtep_flag",
+                    expected="Verify chapter eligibility manually",
+                    actual=chk.rodtep_flag,
+                    message="HS chapters are outside the demo eligible-chapter list; no RoDTEP blocker raised.",
                 )
             )
 
@@ -357,6 +429,27 @@ def run_trade_rules(
                     message="On-board date exceeds LC latest shipment date.",
                     estimated_risk_usd=750.0,
                     suggested_action="Alert exporter to obtain buyer LC amendment if negotiating under LC.",
+                )
+            )
+
+        # UCP 600 Art. 30 amount tolerance check
+        tol_factor = Decimal("1") + (to_decimal(lc.amount_tolerance_pct) / Decimal("100"))
+        max_lc_allowed = (to_decimal(lc.max_amount) * tol_factor).quantize(Decimal("0.01"))
+        if actual_grand > max_lc_allowed:
+            over_amt = actual_grand - max_lc_allowed
+            results.append(
+                Discrepancy(
+                    rule_id="UCP-600-AMT",
+                    title="Optional LC Check: Invoice Total Exceeds LC Max Tolerance",
+                    severity=Severity.WARNING,
+                    documents=["Commercial Invoice", "Letter of Credit"],
+                    target_doc_key="letter_of_credit",
+                    field="grand_total",
+                    expected=f"<= {lc.currency} {max_lc_allowed:,.2f} (+{lc.amount_tolerance_pct}% tol)",
+                    actual=f"{inv.currency} {actual_grand:,.2f} (+{over_amt:,.2f} over)",
+                    message="Commercial Invoice grand total exceeds LC maximum amount including UCP 600 tolerance.",
+                    estimated_risk_usd=float(over_amt),
+                    suggested_action="Alert exporter before bank presentation to adjust invoice or request LC amendment.",
                 )
             )
 

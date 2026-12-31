@@ -67,6 +67,7 @@ export const OpsWorkspace: React.FC<Props> = ({
   const [stageFilter, setStageFilter] = useState<string>('all');
   const [focusedDocKey, setFocusedDocKey] = useState<string>('bill_of_lading');
   const [focusedField, setFocusedField] = useState<string | null>('gross_weight_kg');
+  const [guardrailThreshold, setGuardrailThreshold] = useState<string>('');
   const [guardrailInput, setGuardrailInput] = useState<string>('');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -178,20 +179,32 @@ export const OpsWorkspace: React.FC<Props> = ({
 
   const handleAddGuardrail = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!guardrailInput.trim()) return;
+    const parsedNum = Number(guardrailThreshold.replace(/[,$\s]/g, ''));
+    if ((!parsedNum || parsedNum <= 0) && !guardrailInput.trim()) {
+      notify('Enter a positive USD threshold (e.g. 45000) for a shipment value hold.');
+      return;
+    }
     setBusyAction('guardrail');
     try {
-      await fetch('/api/guardrails', {
+      const res = await fetch('/api/guardrails', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          rule_type: 'max_value_hold',
+          threshold_usd: parsedNum > 0 ? parsedNum : null,
           prompt_text: guardrailInput.trim(),
           actor: 'Dana R. (Ops Lead)',
         }),
       });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        notify(err.detail || 'Provide a valid positive USD threshold.');
+        return;
+      }
+      setGuardrailThreshold('');
       setGuardrailInput('');
       await onRefreshAll();
-      notify('Custom guardrail active & applied across open jobs');
+      notify('Value-hold policy active & re-evaluated across open jobs');
     } finally {
       setBusyAction(null);
     }
@@ -475,28 +488,40 @@ export const OpsWorkspace: React.FC<Props> = ({
         {/* TAB 1: CUT-OFF QUEUE (Plyxl Tidewater Fasteners Table + "Ask for anything" Guardrails) */}
         {tab === 'queue' && (
           <div className="p-5 sm:p-6 space-y-5 overflow-y-auto">
-            {/* Plyxl "Ask for anything" Conversational Guardrail Bar */}
+            {/* Constrained Value-Hold Policy Builder (Deterministic USD Threshold) */}
             <form
               onSubmit={handleAddGuardrail}
               className="rounded-xl border border-[#16323F]/15 dark:border-white/15 bg-white dark:bg-canvas-darkCard p-3.5 flex flex-wrap sm:flex-nowrap items-center gap-3 shadow-sm"
             >
               <div className="inline-flex items-center gap-2 text-xs font-bold text-maritime-teal shrink-0">
                 <Sparkles className="w-4 h-4" />
-                <span>Ask for any rule:</span>
+                <span>Add Value-Hold Policy:</span>
+              </div>
+              <div className="flex items-center gap-1 border-b border-slate-300 dark:border-slate-700 focus-within:border-maritime-teal py-1 shrink-0">
+                <span className="text-xs font-mono text-slate-500">USD &gt; $</span>
+                <input
+                  type="number"
+                  min={1}
+                  step={500}
+                  value={guardrailThreshold}
+                  onChange={(e) => setGuardrailThreshold(e.target.value)}
+                  placeholder="45000"
+                  className="w-24 bg-transparent text-xs sm:text-sm font-mono outline-none"
+                />
               </div>
               <input
                 type="text"
                 value={guardrailInput}
                 onChange={(e) => setGuardrailInput(e.target.value)}
-                placeholder='e.g. "Can shipments over $40k wait for senior approval before ERP post?"'
-                className="flex-1 min-w-[220px] bg-transparent text-xs sm:text-sm border-b border-slate-300 dark:border-slate-700 focus:border-maritime-teal outline-none py-1"
+                placeholder='Optional note (e.g. "Require senior partner sign-off before ERP post")'
+                className="flex-1 min-w-[200px] bg-transparent text-xs sm:text-sm border-b border-slate-300 dark:border-slate-700 focus:border-maritime-teal outline-none py-1"
               />
               <button
                 type="submit"
                 disabled={busyAction === 'guardrail'}
                 className="rounded-lg bg-[#16323F] dark:bg-maritime-teal px-3.5 py-1.5 text-xs font-semibold text-white shrink-0"
               >
-                Apply Live Rule
+                Add Policy
               </button>
             </form>
 
@@ -751,11 +776,11 @@ export const OpsWorkspace: React.FC<Props> = ({
                   </div>
                 )}
 
-                {/* Calibrated Dual-Pass Confidence Gate Chips */}
+                {/* Native Text vs. Vision Agreement Chips */}
                 {activeRun.field_confidences.length > 0 && (
                   <div>
                     <div className="text-[10.5px] font-mono uppercase tracking-wider font-bold text-slate-500 mb-1.5">
-                      2 · Calibrated Dual-Pass Confidence Gate
+                      2 · Native Text vs. Vision Agreement Check
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {activeRun.field_confidences.map((fc) => (
@@ -868,6 +893,10 @@ export const OpsWorkspace: React.FC<Props> = ({
                     {activeRun.draft_amendment_message}
                   </pre>
 
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Demo controls log simulated chase messages and apply simulated revisions in local SQLite (live SMTP/WhatsApp delivery &amp; v2 PDF diffing are Phase 2).
+                  </div>
+
                   <div className="flex flex-wrap gap-2">
                     {activeRun.summary.critical_count > 0 && (
                       <>
@@ -878,7 +907,7 @@ export const OpsWorkspace: React.FC<Props> = ({
                           className="flex-1 rounded-lg bg-coral hover:bg-[#d95240] px-3 py-2.5 text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 transition"
                         >
                           <Send className="w-3.5 h-3.5" />
-                          <span>1-Click Send Amendment Chase</span>
+                          <span>Log Simulated Chase (Demo)</span>
                         </button>
                         <button
                           type="button"
@@ -887,7 +916,7 @@ export const OpsWorkspace: React.FC<Props> = ({
                           className="flex-1 rounded-lg border border-maritime-teal text-maritime-teal hover:bg-teal-50 dark:hover:bg-teal-950/40 px-3 py-2.5 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
                         >
                           <RefreshCw className="w-3.5 h-3.5" />
-                          <span>Simulate Revised PDFs Arriving</span>
+                          <span>Simulate Revised PDFs (Demo)</span>
                         </button>
                       </>
                     )}
@@ -933,9 +962,19 @@ export const OpsWorkspace: React.FC<Props> = ({
           </div>
         )}
 
-        {/* TAB 3: 100-SHIPMENT BACKTEST & AUDIT TRAIL (v2.1 Statistical Rigor) */}
+        {/* TAB 3: 100-SHIPMENT BACKTEST & AUDIT TRAIL (Clearly Labelled Simulated Demo Targets) */}
         {tab === 'backtest' && metrics && (
           <div className="p-5 sm:p-6 space-y-6 overflow-y-auto">
+            {metrics.is_simulated_demo && (
+              <div className="rounded-xl border border-amber-400/70 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs text-amber-950 dark:text-amber-200 flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="font-mono uppercase tracking-wider">Simulated Demo Targets:</strong>{' '}
+                  {metrics.disclaimer ||
+                    'These backtest metrics are illustrative placeholders — not yet measured on a live historical customer dataset.'}
+                </div>
+              </div>
+            )}
             <div className="grid md:grid-cols-2 gap-5">
               {/* Dataset A: 100 Consecutive Uncorrected Drafts */}
               <div className="rounded-2xl border border-[#16323F]/15 dark:border-white/15 bg-white dark:bg-canvas-darkCard p-5 space-y-3">

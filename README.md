@@ -52,17 +52,17 @@ Cutline avoids naive "ask an LLM if this looks okay" checks. Instead, it separat
 
 ```mermaid
 flowchart LR
-    A["1. Collect<br/>Email & WhatsApp PDFs"] --> B["2. Extract & Gate<br/>Dual-Pass OCR + Vision<br/>Calibrated Confidence Gate"]
+    A["1. Collect<br/>Email / WhatsApp / Upload"] --> B["2. Extract & Cross-Check<br/>Pass-1 Native PDF Text vs.<br/>Pass-2 Gemini Structured Output"]
     B --> C["3. Verify<br/>Deterministic Python Rules<br/>Decimal Math + SB005 + RoDTEP"]
-    C -->|Blockers Found| D["4. Chase Amendment<br/>1-Click Cited Notice to<br/>Shipper / Carrier"]
-    D -->|Revised v2 PDF Arrives| B
-    C -->|100% Clean + Human Sign-Off| E["5. Post to ERP<br/>Logi-Sys / CargoWise /<br/>Fresa / TallyPrime"]
+    C -->|Blockers Found| D["4. Chase Amendment<br/>Draft Cited Notice<br/>(Demo: Logged in SQLite)"]
+    D -->|Revised v2 PDF| B
+    C -->|0 Critical + Human Sign-Off| E["5. Post to ERP<br/>Logi-Sys / CargoWise /<br/>Fresa / TallyPrime"]
 ```
 
-1. **Collect:** Ingests multi-document packets from email, WhatsApp, or direct PDF upload and groups them under one shipment job reference.
-2. **Calibrated Extraction Gate:** Extracts structured header and line fields into strict Pydantic schemas. Fields below the calibrated confidence threshold are flagged for a **3-second cropped PDF human glance** — never silently auto-approved.
-3. **Deterministic Verification:** Pure Python (`Decimal` exact math + `RapidFuzz` entity matching + exact string/punctuation checks) cross-verifies every document and applies custom workspace guardrails.
-4. **Chase & Post to ERP:** Drafts a clause-cited amendment notice for the shipper/carrier, automatically re-verifies revised PDFs when they arrive, and pushes human-approved clean jobs into the connected ERP with an immutable audit trail.
+1. **Collect:** Groups multi-document packets under one shipment job reference (direct PDF upload supported via `/api/reconcile/upload`; live email/WhatsApp webhooks are Phase 2).
+2. **Pass-1 Native Text vs. Pass-2 Gemini Cross-Check:** When a PDF is uploaded, `extractor.py` runs Pass-1 native PDF text extraction (`PyMuPDF`) alongside Pass-2 Gemini structured JSON extraction (`google-genai`), and flags any critical scalar field not confirmed in native text (including all scanned image PDFs) with `needs_human_glance=True`. *(Note: This is a deterministic text-presence agreement check, not a statistically calibrated probability — empirical calibration requires a labelled historical dataset.)*
+3. **Deterministic Verification:** Pure Python (`Decimal` exact math + `RapidFuzz` entity matching + strict punctuation checks) cross-verifies every document and always reapplies active workspace value-hold guardrails.
+4. **Chase & Post to ERP (Simulated in Current Prototype):** Generates a clause-cited amendment notice and logs chase/revision/ERP-posting events in local SQLite (`supply_ops_v2.db`). Live SMTP/WhatsApp dispatch, real v2 PDF diffing, and production ERP XML connectors are Phase 2 deliverables.
 
 ---
 
@@ -77,13 +77,13 @@ You can test the entire platform end-to-end **with zero API keys and zero real c
 - **Light & Dark Theme Toggle:** Standards-compliant `color-scheme` light/dark theme switcher (`document.documentElement` + `<meta name="color-scheme">` + isolated always-dark document viewer chrome).
 
 ### 2. Live Freight & CHA Ops Workspace (`http://localhost:8000/#/app`)
-- **Cut-Off Queue:** Filterable shipment queue by pipeline stage, terminal gate-in readiness bars (`Nhava Sheva`, `Mundra`, `BLR/MAA Air Cargo`), and an **"Ask for any rule"** natural-language guardrail bar (e.g., `"Hold shipments over $45,000 for partner sign-off"`) that evaluates live across open jobs.
+- **Cut-Off Queue:** Filterable shipment queue by pipeline stage, terminal gate-in readiness bars (`Nhava Sheva`, `Mundra`, `BLR/MAA Air Cargo`), and a **Constrained Value-Hold Policy Builder** (deterministic USD shipment-value approval holds that stay enforced across revisions).
 - **Split Verification & Chase Studio:**
-  - **Live Ambient Timeline** tracking every intake, check, chase, and ERP event.
+  - **Live Ambient Timeline** tracking every intake, check, simulated chase, and ERP event.
   - **Unified Shipper & Carrier Thread** (Email + WhatsApp messages & attachments).
-  - **Calibrated Dual-Pass Confidence Chips** & **Deterministic Check Cards** synced to the right-hand **Dark-Chrome Document Viewer** (`Invoice`, `Packing List`, `Draft BL`, `ICEGATE SB`, `LC MT700`) with zoom controls and pulsing discrepancy callouts.
-  - **Interactive Full-Loop Controls:** Click **1-Click Send Amendment Chase** → **Simulate Revised PDFs Arriving** (auto-corrects BL & Checklist and re-runs Python rules to 100% green) → **1-Click Approve & Post Clean Job to ERP**.
-- **100-Job Backtest & Audit Trail:** Separates unbiased operational false-alarm metrics (**Dataset A**: 100 consecutive uncorrected drafts) from known-failure recall testing (**Dataset B**: 95% confidence lower bound), alongside a live immutable audit log.
+  - **Native Text vs. Vision Agreement Chips** & **Deterministic Check Cards** synced to the right-hand **Dark-Chrome Document Viewer** (`Invoice`, `Packing List`, `Draft BL`, `ICEGATE SB`, `LC MT700`) with zoom controls and pulsing discrepancy callouts.
+  - **Interactive Demo Loop Controls:** Clearly labelled demo controls (**Log Simulated Chase (Demo)** → **Simulate Revised PDFs (Demo)** → **1-Click Approve & Post Clean Job**) that record state transitions in local SQLite while preserving active workspace guardrails.
+- **100-Job Backtest & Audit Trail:** Displays clearly labelled **Simulated Demo Targets** (Dataset A target `<0.25` false alarms/job & `<5m` review; Dataset B recall target) alongside the live immutable SQLite audit log. *(Backtest numbers are illustrative placeholders until evaluated on a real historical customer dataset.)*
 - **Desk & Modules Settings + Live PDF Upload:** Configure company name, target ERP (`Logi-Sys`, `CargoWise`, `Fresa`, `TallyPrime`), ICEGATE/LC toggles, or upload real PDF/image packets when `GEMINI_API_KEY` is configured.
 
 ### Pre-Seeded Showcase Shipments
@@ -99,16 +99,25 @@ You can test the entire platform end-to-end **with zero API keys and zero real c
 
 ## Deterministic Rule Engine Coverage
 
-### Primary Pack: Cross-Border Trade & Freight (`backend/app/packs/trade_freight/`)
-- **`TRD-001` — Invoice Line-Item & Grand-Total Arithmetic:** Exact `Decimal` verification of `qty × unit_price`, subtotal sum, and freight/insurance addition.
-- **`TRD-002` — Exporter & Consignee Identity Match:** Fuzzy entity comparison (`RapidFuzz`) across Commercial Invoice, Packing List, and Draft BL.
-- **`TRD-003` — Gross Weight Verification (`Invoice / PKL ↔ Draft BL`):** Blocks VGM & carrier weight transpositions before cutoff.
-- **`TRD-004` — Port of Loading / Discharge Match:** Ensures routing consistency across Invoice, BL, and optional LC.
-- **`TRD-005` — Total Packages / Cartons / Pallets Tally:** Cross-checks physical packing count against Draft BL and ICEGATE Checklist.
-- **`TRD-006` — Optional Bank LC (`UCP 600`) Pre-Check:** Validates latest shipment date (`:44C:`), Incoterms (`:45A:`), and amount tolerances (`:32B:`) when LC checking is enabled.
-- **`ICE-SB005` — ICEGATE Invoice Number Exact Punctuation Guard:** Catches hyphen/slash/space mismatches between Commercial Invoice and Shipping Bill Checklist that block automated IGST refunds.
-- **`ICE-RODTEP` — RoDTEP Export Incentive Flag Guard:** Flags `RODTEPN` on eligible HS chapters before Shipping Bill filing.
-- **`GR-*` — Dynamic Workspace Guardrails:** Evaluates natural-language policies created via the `"Ask for any rule"` bar (e.g., value-threshold partner sign-off holds).
+Every rule ID below maps 1-to-1 to [`backend/app/packs/trade_freight/rules.py`](backend/app/packs/trade_freight/rules.py). **Regulatory disclaimer:** Before operational customs use, have a licensed CHA / trade-compliance specialist validate all tariff, RoDTEP, and LC rules against current DGFT / CBIC notifications.
+
+### Primary Pack: Cross-Border Trade & Freight (`backend/app/packs/trade_freight/rules.py`)
+
+| Rule ID | Severity | Exact Implemented Check |
+| :--- | :--- | :--- |
+| **`TRD-001`** | `critical` / `pass` | **Invoice Line-Item Arithmetic:** Exact `Decimal` check that `quantity × unit_price == line_total` (±0.02 tolerance). |
+| **`TRD-002`** | `critical` / `pass` | **Invoice Grand-Total Checksum:** Exact `Decimal` check that `sum(line_totals) + freight_and_insurance == grand_total` (±0.05 tolerance). |
+| **`TRD-003`** | `critical` / `pass` | **Gross Weight Alignment:** Cross-checks `gross_weight_kg` across Commercial Invoice, Packing List, and Draft BL (±0.5 kg tolerance). |
+| **`TRD-004`** | `critical` / `pass` | **Shipper & Consignee Identity Match:** `RapidFuzz` party-name comparison (`>= 80`) between Commercial Invoice and Draft BL. |
+| **`TRD-005`** | `critical` / `pass` | **Package / Carton / Pallet Tally:** Exact equality check of `total_packages` across Commercial Invoice, Packing List, and Draft BL. |
+| **`TRD-006`** | `critical` / `pass` | **HS / HSN Numeric Format Check:** Validates 6, 8, or 10-digit numeric HS code format only (does **not** perform legal tariff classification). |
+| **`TRD-008`** | `critical` / `pass` | **Port of Loading & Discharge Alignment:** `RapidFuzz` routing check (`>= 78`) between Commercial Invoice and Draft BL. |
+| **`ICE-SB005`** | `critical` / `pass` | **ICEGATE Invoice Number Exact Punctuation Match:** Exact character-for-character equality between `commercial_invoice.invoice_number` and `icegate_checklist.declared_invoice_number`. |
+| **`ICE-RODTEP`** | `critical` / `pass` | **RoDTEP Incentive Flag Check:** Checks an illustrative chapter-level lookup (`Ch. 61, 62, 63, 87`) and estimates indicative scrip against **`fob_value_usd`** (not CIF `grand_total`) when `rodtep_flag != 'RODTEPY'`. Non-listed chapters are not flagged; production deployments must load the official DGFT Appendix 4R ITC-HS schedule. |
+| **`UCP-600-INC`** | `warning` | **Optional LC Incoterms Check:** Flags mismatch between Commercial Invoice and LC `:45A:` Incoterms. |
+| **`UCP-600-20`** | `warning` | **Optional LC Latest Shipment Date Check:** Flags Draft BL on-board date exceeding LC `:44C:` latest shipment date. |
+| **`UCP-600-AMT`** | `warning` | **Optional LC Amount Tolerance Check:** Flags Invoice `grand_total` exceeding `lc.max_amount × (1 + lc.amount_tolerance_pct / 100)`. |
+| **`GR-*`** | `warning` | **Constrained Workspace Value-Hold Policies:** Deterministic `max_value_hold` policies (`grand_total > threshold_usd`) enforced across open jobs and preserved on document revisions. |
 
 ### Secondary Reference Pack: Manufacturing 3-Way Match (`backend/app/packs/manufacturing_rfq/`)
 - Reconciles **Purchase Order ↔ Goods Receipt Note (GRN) ↔ Supplier Invoice** (`MFG-001`–`MFG-003`) to catch short-delivery overbilling and unit-price variance.
@@ -267,11 +276,11 @@ When actively editing React components in `frontend/src/`:
 | `GET` | `/api/runs` | List active shipment reconciliation runs for a workspace |
 | `GET` | `/api/runs/{run_id}` | Fetch full run details (documents, discrepancies, confidence chips, timeline, thread) |
 | `POST` | `/api/demo/{pack_id}` | Generate and verify a fresh demo packet (`trade_freight` or `manufacturing_rfq`) |
-| `POST` | `/api/runs/{run_id}/chase` | Dispatch amendment chase notice and transition job to `chase` stage |
-| `POST` | `/api/runs/{run_id}/simulate-revised` | Simulate carrier/CHA returning corrected v2 PDFs and re-run deterministic rules |
-| `POST` | `/api/runs/{run_id}/post-erp` | Record human approval, generate ERP job ID, and mark job `posted_to_erp` |
-| `GET` / `POST` | `/api/guardrails` | List or add live natural-language operational rules (`"Ask for any rule"`) |
-| `GET` | `/api/metrics/backtest` | Retrieve Dataset A / Dataset B backtest metrics & terminal cut-off readiness |
+| `POST` | `/api/runs/{run_id}/chase` | **Demo simulation:** logs an outbound amendment notice in local SQLite (no live SMTP/WhatsApp dispatch yet) |
+| `POST` | `/api/runs/{run_id}/simulate-revised` | **Demo simulation:** aligns stored Draft BL / Checklist fields, reapplies all active guardrails, and re-runs deterministic rules |
+| `POST` | `/api/runs/{run_id}/post-erp` | Record human approval, generate demo ERP job ID, and mark job `posted_to_erp` |
+| `GET` / `POST` | `/api/guardrails` | List or add constrained `max_value_hold` USD threshold policies |
+| `GET` | `/api/metrics/backtest` | Retrieve live queue counts + clearly flagged **illustrative simulated demo** backtest targets |
 | `POST` | `/api/reconcile/upload` | Multipart real PDF/image extraction + deterministic reconciliation (requires `GEMINI_API_KEY`) |
 | `POST` | `/api/reconcile/json` | Run deterministic reconciliation directly on structured JSON payloads |
 | `GET` / `PUT` | `/api/workspaces/{workspace_id}` | Read or update desk name, connected ERP target, and active modules |

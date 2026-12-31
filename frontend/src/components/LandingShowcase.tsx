@@ -127,30 +127,35 @@ export const LandingShowcase: React.FC<Props> = ({ heroRun, onEnterApp }) => {
               </a>
             </div>
 
-            {/* Honest Audited Backtest Metrics Strip */}
-            <div className="grid grid-cols-3 gap-3 pt-3 border-t border-[#16323F]/10 dark:border-white/10 text-xs">
-              <div>
-                <div className="font-mono text-lg font-bold text-[#16323F] dark:text-white">
-                  3.4 min
-                </div>
-                <div className="text-[#16323F]/65 dark:text-slate-400">
-                  Median clerk review
-                </div>
+            {/* Illustrative Demo Targets Strip (Clearly Labelled as Simulated) */}
+            <div className="pt-3 border-t border-[#16323F]/10 dark:border-white/10">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+                Illustrative Pilot Targets (Simulated Demo Data)
               </div>
-              <div>
-                <div className="font-mono text-lg font-bold text-emerald-700 dark:text-emerald-400">
-                  0.18 / job
+              <div className="grid grid-cols-3 gap-3 text-xs">
+                <div>
+                  <div className="font-mono text-lg font-bold text-[#16323F] dark:text-white">
+                    &lt;5 min
+                  </div>
+                  <div className="text-[#16323F]/65 dark:text-slate-400">
+                    Target clerk review
+                  </div>
                 </div>
-                <div className="text-[#16323F]/65 dark:text-slate-400">
-                  False-alarm rate
+                <div>
+                  <div className="font-mono text-lg font-bold text-emerald-700 dark:text-emerald-400">
+                    &lt;0.25 / job
+                  </div>
+                  <div className="text-[#16323F]/65 dark:text-slate-400">
+                    Target false-alarm gate
+                  </div>
                 </div>
-              </div>
-              <div>
-                <div className="font-mono text-lg font-bold text-coral">
-                  $4,677
-                </div>
-                <div className="text-[#16323F]/65 dark:text-slate-400">
-                  Caught on demo job
+                <div>
+                  <div className="font-mono text-lg font-bold text-coral">
+                    $4,762
+                  </div>
+                  <div className="text-[#16323F]/65 dark:text-slate-400">
+                    Caught on demo job
+                  </div>
                 </div>
               </div>
             </div>
@@ -687,7 +692,7 @@ export const LandingShowcase: React.FC<Props> = ({ heroRun, onEnterApp }) => {
                 num: '2',
                 icon: <ShieldCheck className="w-6 h-6 text-maritime-teal" />,
                 title: 'We catch what tired eyes miss.',
-                body: 'Calibrated OCR + Vision AI extracts header and line fields, flags low-confidence scans with cropped PDF proof, and checks weights, cartons, HS codes, SB005 slashes, and RoDTEP.',
+                body: 'Native PDF text + Gemini structured extraction flags unconfirmed scans for human glance, then pure Python rules check weights, cartons, HS format, SB005 slashes, and eligible RoDTEP chapters.',
               },
               {
                 num: '3',

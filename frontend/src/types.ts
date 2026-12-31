@@ -114,6 +114,8 @@ export interface GuardrailRule {
 }
 
 export interface BacktestMetrics {
+  is_simulated_demo?: boolean;
+  disclaimer?: string;
   live_queue_count: number;
   live_risk_caught_usd: number;
   median_review_minutes: number;
