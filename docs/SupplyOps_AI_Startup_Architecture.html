@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SupplyOps AI — Startup Architecture Blueprint (v2.1 — Backtest Ready)</title>
+  <style>
+    :root {
+      --ink: #0f172a;
+      --ink-muted: #475569;
+      --ink-light: #64748b;
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --accent: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --emerald: #047857;
+      --emerald-soft: #ecfdf5;
+      --amber: #b45309;
+      --amber-soft: #fffbeb;
+      --rose: #be123c;
+      --rose-soft: #fff1f2;
+      --purple: #6d28d9;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+      font-size: 13px;
+      line-height: 1.52;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    .print-toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 12px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.25);
+    }
+    .print-toolbar-text { font-size: 13px; color: #cbd5e1; }
+    .print-toolbar-text strong { color: #ffffff; }
+    .print-btn {
+      background: #2563eb;
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 18px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .print-btn:hover { background: #1d4ed8; }
+
+    .document {
+      max-width: 940px;
+      margin: 24px auto 48px;
+      background: var(--surface);
+      box-shadow: 0 6px 28px rgba(15, 23, 42, 0.08);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .cover {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #1e3a8a 100%);
+      color: #ffffff;
+      padding: 58px 48px 48px;
+    }
+    .kicker {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #93c5fd;
+      border: 1px solid rgba(147, 197, 253, 0.35);
+      padding: 4px 11px;
+      border-radius: 999px;
+      margin-bottom: 18px;
+    }
+    .cover h1 {
+      margin: 0 0 14px;
+      font-size: 32px;
+      line-height: 1.15;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .cover-sub {
+      margin: 0 0 28px;
+      font-size: 14.5px;
+      line-height: 1.55;
+      color: #cbd5e1;
+      max-width: 750px;
+    }
+    .cover-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      border-top: 1px solid rgba(255, 255, 255, 0.16);
+      padding-top: 20px;
+    }
+    .meta-card {
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .meta-lbl {
+      font-size: 9.8px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #94a3b8;
+      margin-bottom: 3px;
+    }
+    .meta-val { font-size: 12px; font-weight: 700; color: #ffffff; }
+
+    .section { padding: 32px 44px; }
+    .page-break { border-top: 1px solid var(--border); }
+
+    h2 {
+      font-size: 19px;
+      font-weight: 800;
+      color: var(--ink);
+      margin: 0 0 12px;
+      padding-bottom: 7px;
+      border-bottom: 2px solid var(--border);
+      letter-spacing: -0.015em;
+    }
+    h3 {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink);
+      margin: 16px 0 6px;
+    }
+    p { margin: 0 0 10px; }
+    ul, ol { margin: 5px 0 12px; padding-left: 20px; }
+    li { margin-bottom: 5px; }
+
+    .callout {
+      border-radius: 8px;
+      padding: 12px 15px;
+      margin: 12px 0;
+      font-size: 12.3px;
+      border-left: 4px solid var(--accent);
+      background: var(--accent-soft);
+      break-inside: avoid;
+    }
+    .callout.green { border-left-color: var(--emerald); background: var(--emerald-soft); }
+    .callout.amber { border-left-color: var(--amber); background: var(--amber-soft); }
+    .callout.rose { border-left-color: var(--rose); background: var(--rose-soft); }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 12px 0; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0; }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 13px 15px;
+      background: #ffffff;
+      break-inside: avoid;
+    }
+    .card h4 {
+      margin: 0 0 6px;
+      font-size: 11.8px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--accent);
+    }
+    .card.green h4 { color: var(--emerald); }
+    .card.amber h4 { color: var(--amber); }
+    .card.rose h4 { color: var(--rose); }
+    .card.purple h4 { color: var(--purple); }
+
+    .step-card {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-top: 3px solid var(--accent);
+      border-radius: 8px;
+      padding: 11px 12px;
+      font-size: 12px;
+      break-inside: avoid;
+    }
+    .step-card strong { display: block; margin-bottom: 4px; color: var(--ink); }
+
+    .diagram-box {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #f8fafc;
+      padding: 14px;
+      margin: 14px 0;
+      break-inside: avoid;
+    }
+    .diagram-caption {
+      font-size: 11px;
+      color: var(--ink-light);
+      text-align: center;
+      margin-top: 8px;
+      font-weight: 600;
+    }
+
+    pre.code-block {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 14px 16px;
+      border-radius: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.4px;
+      line-height: 1.5;
+      overflow-x: auto;
+      margin: 10px 0 14px;
+      break-inside: avoid;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0 16px;
+      font-size: 11.9px;
+      break-inside: avoid;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 7px 9px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f1f5f9;
+      font-size: 10.8px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-weight: 700;
+    }
+
+    .footer {
+      font-size: 11px;
+      color: var(--ink-light);
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+      margin-top: 18px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    @page {
+      size: A4;
+      margin: 13mm 13mm 15mm 13mm;
+    }
+    @media print {
+      body { background: #ffffff; font-size: 11px; line-height: 1.45; }
+      .print-toolbar { display: none !important; }
+      .document { max-width: none; margin: 0; box-shadow: none; border-radius: 0; }
+      .cover { padding: 44px 36px 38px; break-after: page; page-break-after: always; }
+      .section { padding: 14px 6px; }
+      .page-break { border-top: none; break-before: page; page-break-before: always; }
+      .card, .step-card, .callout, .diagram-box, table, pre.code-block { break-inside: avoid; page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="print-toolbar">
+    <div class="print-toolbar-text">
+      <strong>Architecture PDF v2.1 Ready:</strong> Click the button (or press <strong>Ctrl + P</strong>) → choose <strong>Save as PDF</strong> and check <strong>Background graphics</strong>.
+    </div>
+    <button class="print-btn" onclick="window.print()">Download / Save as PDF</button>
+  </div>
+
+  <div class="document">
+    <!-- COVER -->
+    <section class="cover">
+      <div class="kicker">System Design &amp; Backtest Blueprint • Version 2.1</div>
+      <h1>SupplyOps AI — Vertical Operations Architecture</h1>
+      <p class="cover-sub">
+        Statistically audited, single-ICP technical and economic blueprint for <strong>mid-sized Freight Forwarders &amp; Customs House Agents (100+ shipments/month)</strong>: collecting shipping drafts, verifying mismatches with calibrated confidence gating, chasing corrections, and posting clean jobs into existing ERPs.
+      </p>
+      <div class="cover-grid">
+        <div class="meta-card">
+          <div class="meta-lbl">Single Active ICP</div>
+          <div class="meta-val">Forwarders / CHAs (100+/mo)</div>
+        </div>
+        <div class="meta-card">
+          <div class="meta-lbl">Core Loop</div>
+          <div class="meta-val">Collect → Verify → Chase → Post</div>
+        </div>
+        <div class="meta-card">
+          <div class="meta-lbl">Pricing Schedule</div>
+          <div class="meta-val">$500/mo Base + $8 / Shipment</div>
+        </div>
+        <div class="meta-card">
+          <div class="meta-lbl">Step 0 Gate (Weeks 1–10)</div>
+          <div class="meta-val">100 Consecutive + Failure Set</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 1: FOCUSED ICP & FULL 4-STEP LOOP -->
+    <section class="section">
+      <h2>1. Focused Wedge: One Customer, One End-to-End Loop</h2>
+      <p>
+        <strong>Scope Discipline:</strong> Secondary verticals (Manufacturing, Construction) and premature extras (WhatsApp voice AI, AR collections) are kept <strong>out of Year 1</strong>. Formal <strong>SOC 2 Type II</strong> certification is deferred to <strong>Phase 3 (Months 7–18)</strong> once enterprise forwarders demand it—Phases 1–2 focus on practical security hygiene (written NDAs/data permission, ZDR APIs, encryption, tenant isolation).
+      </p>
+      <p>
+        <strong>Single Active ICP:</strong> <strong>Mid-sized Freight Forwarders &amp; Customs House Agents (CHAs) handling 100–500+ shipments/month.</strong> Unlike sporadic exporters, forwarders face document collection, mismatch chasing, and ERP re-entry daily. <em>Note: Because exporters typically handle Letters of Credit directly with banks, LC/UCP 600 checking is treated as an <strong>optional module</strong>—validated in discovery interviews rather than assumed for every CHA.</em>
+      </p>
+
+      <div class="grid-4">
+        <div class="step-card">
+          <strong>1. Collect</strong>
+          Ingest Commercial Invoices, Packing Lists, Draft BLs/AWBs, &amp; Booking/SI docs (plus optional LCs) via Email &amp; WhatsApp PDFs.
+        </div>
+        <div class="step-card">
+          <strong>2. Verify</strong>
+          Extract critical header + line-item fields via calibrated confidence gating, run deterministic rules, &amp; surface PDF crops.
+        </div>
+        <div class="step-card">
+          <strong>3. Chase</strong>
+          Draft &amp; send exact correction requests to shippers or shipping lines until amended drafts return &amp; re-verify clean.
+        </div>
+        <div class="step-card">
+          <strong>4. Post to ERP</strong>
+          Push human-approved shipment data into the forwarder's existing ERP (Logi-Sys, Fresa, CargoWise, or Tally)—no ERP migration.
+        </div>
+      </div>
+
+      <div class="diagram-box">
+        <svg viewBox="0 0 840 315" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="SupplyOps AI v2.1 Architecture">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />
+            </marker>
+          </defs>
+
+          <rect x="8" y="10" width="166" height="295" rx="8" fill="#eff6ff" stroke="#bfdbfe" />
+          <text x="91" y="30" text-anchor="middle" font-size="10.2" font-weight="800" fill="#1e40af">1. COLLECT</text>
+
+          <rect x="192" y="10" width="206" height="295" rx="8" fill="#f5f3ff" stroke="#ddd6fe" />
+          <text x="295" y="30" text-anchor="middle" font-size="10.2" font-weight="800" fill="#5b21b6">2. EXTRACT &amp; CALIBRATED GATE</text>
+
+          <rect x="416" y="10" width="194" height="295" rx="8" fill="#ecfdf5" stroke="#a7f3d0" />
+          <text x="513" y="30" text-anchor="middle" font-size="10.2" font-weight="800" fill="#065f46">3. VERIFY &amp; STATE</text>
+
+          <rect x="628" y="10" width="204" height="295" rx="8" fill="#fffbeb" stroke="#fde68a" />
+          <text x="730" y="30" text-anchor="middle" font-size="10.2" font-weight="800" fill="#92400e">4. REVIEW, CHASE &amp; POST</text>
+
+          <!-- Col 1 -->
+          <rect x="20" y="52" width="142" height="60" rx="6" fill="#ffffff" stroke="#93c5fd" />
+          <text x="91" y="74" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">Email Forwarding</text>
+          <text x="91" y="90" text-anchor="middle" font-size="9.5" fill="#475569">Postmark Inbound Webhook</text>
+
+          <rect x="20" y="130" width="142" height="60" rx="6" fill="#ffffff" stroke="#93c5fd" />
+          <text x="91" y="152" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">Web Ops Hub</text>
+          <text x="91" y="168" text-anchor="middle" font-size="9.5" fill="#475569">Drag-and-drop PDFs / ZIPs</text>
+
+          <rect x="20" y="208" width="142" height="64" rx="6" fill="#ffffff" stroke="#93c5fd" />
+          <text x="91" y="230" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">WhatsApp PDFs</text>
+          <text x="91" y="246" text-anchor="middle" font-size="9.5" fill="#475569">Meta Cloud API (Phase 2)</text>
+          <text x="91" y="259" text-anchor="middle" font-size="9" fill="#64748b">PDF / Image Docs Only</text>
+
+          <!-- Col 2 -->
+          <rect x="206" y="52" width="178" height="52" rx="6" fill="#ffffff" stroke="#c4b5fd" />
+          <text x="295" y="72" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">Queue + Encrypted Vault</text>
+          <text x="295" y="88" text-anchor="middle" font-size="9.5" fill="#475569">ARQ/Redis (→ Temporal) + R2</text>
+
+          <rect x="206" y="118" width="178" height="72" rx="6" fill="#ffffff" stroke="#8b5cf6" stroke-width="1.5" />
+          <text x="295" y="139" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">Layout OCR + LLM Router</text>
+          <text x="295" y="155" text-anchor="middle" font-size="9.5" fill="#475569">Header + Line-Item Fields</text>
+          <text x="295" y="169" text-anchor="middle" font-size="9.5" fill="#475569">Exact PDF Bounding Boxes</text>
+          <text x="295" y="182" text-anchor="middle" font-size="8.8" font-weight="700" fill="#6d28d9">ZDR APIs • Swappable Models</text>
+
+          <rect x="206" y="206" width="178" height="74" rx="6" fill="#fff1f2" stroke="#f43f5e" stroke-width="1.5" />
+          <text x="295" y="226" text-anchor="middle" font-size="10.8" font-weight="800" fill="#be123c">Calibrated Consensus Gate</text>
+          <text x="295" y="242" text-anchor="middle" font-size="9.2" fill="#475569">OCR vs. Vision LLM Check</text>
+          <text x="295" y="256" text-anchor="middle" font-size="9.2" fill="#475569">Data-Tuned Cutoffs → Crop UI</text>
+          <text x="295" y="270" text-anchor="middle" font-size="8.8" font-weight="700" fill="#be123c">Measured False-Pass Target</text>
+
+          <!-- Col 3 -->
+          <rect x="430" y="52" width="166" height="98" rx="6" fill="#ffffff" stroke="#10b981" stroke-width="1.5" />
+          <text x="513" y="73" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">Deterministic Rules</text>
+          <text x="513" y="89" text-anchor="middle" font-size="9.5" fill="#475569">Python Decimal Math</text>
+          <text x="513" y="103" text-anchor="middle" font-size="9.5" fill="#475569">Weights, Cartons, HS, Ports</text>
+          <text x="513" y="117" text-anchor="middle" font-size="9.5" fill="#475569">Optional LC / UCP 600 Pack</text>
+          <text x="513" y="133" text-anchor="middle" font-size="9" font-weight="700" fill="#047857">Self-Consistency Traps</text>
+
+          <rect x="430" y="168" width="166" height="54" rx="6" fill="#ffffff" stroke="#6ee7b7" />
+          <text x="513" y="189" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">PostgreSQL + RLS</text>
+          <text x="513" y="205" text-anchor="middle" font-size="9.5" fill="#475569">Tenant-Isolated Shipments</text>
+
+          <rect x="430" y="236" width="166" height="44" rx="6" fill="#ffffff" stroke="#6ee7b7" />
+          <text x="513" y="255" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f172a">Immutable Audit Log</text>
+          <text x="513" y="269" text-anchor="middle" font-size="9" fill="#475569">Every Check &amp; Human Click</text>
+
+          <!-- Col 4 -->
+          <rect x="642" y="52" width="176" height="66" rx="6" fill="#ffffff" stroke="#f59e0b" stroke-width="1.5" />
+          <text x="730" y="72" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">Guided PDF-Crop Review</text>
+          <text x="730" y="88" text-anchor="middle" font-size="9.5" fill="#475569">Target: &lt; 5 min / shipment</text>
+          <text x="730" y="103" text-anchor="middle" font-size="9.2" fill="#92400e">Human Sign-Off Before Post</text>
+
+          <rect x="642" y="134" width="176" height="64" rx="6" fill="#ffffff" stroke="#fcd34d" />
+          <text x="730" y="155" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">Amendment Chase Loop</text>
+          <text x="730" y="171" text-anchor="middle" font-size="9.5" fill="#475569">Drafts Email/WhatsApp Fix</text>
+          <text x="730" y="185" text-anchor="middle" font-size="9.2" fill="#475569">Re-Checks Revised Draft</text>
+
+          <rect x="642" y="214" width="176" height="66" rx="6" fill="#ffffff" stroke="#fcd34d" />
+          <text x="730" y="235" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">1 Core ERP Connector</text>
+          <text x="730" y="251" text-anchor="middle" font-size="9.5" fill="#475569">Logi-Sys / Fresa / CargoWise</text>
+          <text x="730" y="266" text-anchor="middle" font-size="9" fill="#64748b">Built for Customer #1–3 First</text>
+
+          <!-- Arrows -->
+          <line x1="162" y1="82" x2="204" y2="78" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+          <line x1="162" y1="160" x2="204" y2="85" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+          <line x1="162" y1="240" x2="204" y2="92" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+          <line x1="295" y1="104" x2="295" y2="116" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+          <line x1="295" y1="190" x2="295" y2="204" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+          <line x1="384" y1="230" x2="428" y2="108" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+          <line x1="513" y1="150" x2="513" y2="166" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+          <line x1="513" y1="222" x2="513" y2="234" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+          <line x1="596" y1="100" x2="640" y2="85" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+          <line x1="730" y1="118" x2="730" y2="132" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+          <line x1="730" y1="198" x2="730" y2="212" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+        </svg>
+        <div class="diagram-caption">Figure 1: SupplyOps AI v2.1 — Calibrated extraction feeds deterministic checks, fast PDF-crop human verification (&lt;5 min), amendment chasing, and clean ERP posting.</div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: REALISTIC ACCURACY & CALIBRATION -->
+    <section class="section page-break">
+      <h2>2. End-to-End Accuracy: Honest Error Math &amp; Calibration</h2>
+
+      <div class="callout rose">
+        <strong>Honest Probabilistic Math:</strong> Deterministic Python rules eliminate <em>calculation</em> hallucination, but their inputs come from AI extraction. Checking line totals and HS codes means reading <em>every</em> line item—so real shipments contain <strong>~20 header fields + (4–6 fields &times; N line items)</strong>. Even with just <strong>22 independent fields</strong> at 98% field accuracy, <code>1 &minus; 0.98<sup>22</sup> &approx; 36%</code> of shipments will still have at least one misread field. And dual-pass reading is <em>not</em> a guarantee: OCR and Vision LLMs can make the same mistake on a degraded scan, while a raw model confidence of 0.95 is not calibrated 95% accuracy.
+      </div>
+
+      <h3>Four Realistic Engineering Defenses</h3>
+      <div class="grid-2">
+        <div class="card green">
+          <h4>1. Calibrate Cutoffs on Your Own Data</h4>
+          <p>Never trust uncalibrated LLM confidence scores. Tune OCR-vs-LLM disagreement rules and escalation cutoffs empirically against your own labeled shipment dataset, and measure actual <strong>false-pass rate</strong> on a held-out split instead of claiming "zero silent passes."</p>
+        </div>
+        <div class="card rose">
+          <h4>2. Optimize for Human Review Minutes (&lt;5 Min)</h4>
+          <p>Since ~36%+ of shipments will surface at least one warning or uncertain cell, design for <strong>fast guided human review</strong>—clicking a flag opens the cropped original PDF cell side-by-side so a clerk verifies in seconds rather than hunting across 15 pages.</p>
+        </div>
+        <div class="card">
+          <h4>3. Self-Consistency Traps Catch Misreads</h4>
+          <p>Running <code>sum(line_totals) == grand_total</code> and <code>net_weight &lt; gross_weight</code> acts as a checksum on both the vendor document <em>and</em> the extractor itself, surfacing OCR digit misreads immediately before ERP posting.</p>
+        </div>
+        <div class="card amber">
+          <h4>4. Statistical Honesty on Recall</h4>
+          <p>Catching 50/50 errors only gives ~95% confidence that true recall is <strong>&gt;94%</strong>. Statistically proving <strong>&gt;98% recall at 95% confidence requires ~150 real errors with zero misses</strong>. Track and report exact sample sizes and confidence intervals.</p>
+        </div>
+      </div>
+
+      <h3>Lean Codebase Structure</h3>
+      <pre class="code-block">supply-ops-ai/
+├── backend/app/
+│   ├── main.py                  # FastAPI gateway, Postmark email webhook, approval &amp; audit routes
+│   ├── core/
+│   │   ├── extractor.py         # PyMuPDF + Layout OCR coords + Calibrated Consensus Gate
+│   │   ├── llm_router.py        # Model-agnostic adapter (Gemini / Claude / GPT)
+│   │   ├── engine.py            # Python Decimal math, rapidfuzz, rule runner
+│   │   ├── store.py             # SQLite (Backtest) -> PostgreSQL + Strict RLS (Production)
+│   │   └── erp_connector/       # Built ONLY for the 1 ERP your first 3 customers use
+│   └── packs/
+│       └── trade_freight/       # Invoice, Packing List, Draft BL, Booking (Optional LC pack)
+└── frontend/                    # Ops Hub UI (HTML MVP -> Next.js + react-pdf crop viewer)</pre>
+    </section>
+
+    <!-- SECTION 3: BACKTEST METHODOLOGY & GO/NO-GO GATE -->
+    <section class="section page-break">
+      <h2>3. Step 0 Before Building More: Proper Backtest Design (Weeks 1–10)</h2>
+
+      <div class="callout amber">
+        <strong>Timeline &amp; Data Permission Reality Check:</strong> Convincing a forwarder to share real customer shipping files often takes weeks on its own. Sort out <strong>written permission, NDA, redaction rules, and data deletion terms first</strong>—budget <strong>6–10 weeks</strong> realistically before Phase 2.
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h4>1. Demand Uncorrected First Drafts</h4>
+          <p>Final archived shipment folders have usually already been corrected, leaving few errors to catch. Specifically ask design partners for <strong>first drafts, amendment email/WhatsApp threads, and final versions</strong> so you test on real pre-fix errors.</p>
+        </div>
+        <div class="card green">
+          <h4>2. Two Separate Datasets (No Cherry-Picking)</h4>
+          <ul>
+            <li><strong>100 Consecutive Shipments (Unbiased):</strong> Measures true false-alarm rate, human review minutes/shipment, and realistic baseline value.</li>
+            <li><strong>Separate Known-Failure Stress Set:</strong> Historical amended/delayed shipments used strictly to measure error recall (aiming toward ~150 real errors over time for tight confidence bounds).</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>Hard Numeric Go / No-Go Gate (Required Before Phase 2 Engineering)</h3>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:26%;">Metric</th>
+            <th style="width:28%;">Required Threshold</th>
+            <th style="width:46%;">How It Is Measured</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>False-Alarm Rate</strong></td>
+            <td><strong>&lt; 0.25 false alarms / shipment</strong></td>
+            <td>Measured strictly on the <strong>100 consecutive</strong> (unbiased) shipment set</td>
+          </tr>
+          <tr>
+            <td><strong>Human Review Time</strong></td>
+            <td><strong>&lt; 5 minutes / shipment</strong> (median)</td>
+            <td>End-to-end clerk time verifying flagged mismatches &amp; low-confidence PDF crops</td>
+          </tr>
+          <tr>
+            <td><strong>Critical Error Recall &amp; False-Pass Rate</strong></td>
+            <td>Measured with 95% confidence interval (target <strong>&lt;2% critical false-pass</strong> in pilot)</td>
+            <td>Measured on the separate <strong>known-failure stress set</strong> (uncorrected first drafts vs. amendment history)</td>
+          </tr>
+          <tr>
+            <td><strong>Commercial Willingness to Pay</strong></td>
+            <td><strong>&ge; 1–2 paying forwarders / CHAs</strong></td>
+            <td>Signed paid monthly production pilot ($500/mo base + $8/shipment)</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>The Complete 4-Step Loop in Practice</h3>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:12%;">Stage</th>
+            <th style="width:27%;">Manual Forwarder Ops (Today)</th>
+            <th style="width:41%;">SupplyOps AI End-to-End Loop</th>
+            <th style="width:20%;">Human Role</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>1. Collect</strong></td>
+            <td>Clerk digs through emails &amp; WhatsApp to assemble Invoice, Packing List, Draft BL, &amp; Booking</td>
+            <td>Postmark email &amp; WhatsApp PDF intake auto-group files by Shipment ID</td>
+            <td><em>Zero touch</em></td>
+          </tr>
+          <tr>
+            <td><strong>2. Verify</strong></td>
+            <td>30–45 mins eye-balling weights, HS codes, ports, &amp; totals across pages</td>
+            <td>Calibrated OCR + Vision LLM extracts header &amp; line fields; Python catches discrepancies &amp; flags uncertain crops</td>
+            <td><strong>&lt;5 min</strong> guided crop review</td>
+          </tr>
+          <tr>
+            <td><strong>3. Chase</strong></td>
+            <td>Clerk drafts correction emails &amp; chases shipper/carrier before port cutoff</td>
+            <td>Drafts exact discrepancy notice, sends upon approval, tracks reply, &amp; re-checks revised draft</td>
+            <td><strong>1-Click Approve</strong> chase</td>
+          </tr>
+          <tr>
+            <td><strong>4. Post</strong></td>
+            <td>Clerk manually re-types verified shipment details into Logi-Sys / Fresa / CargoWise</td>
+            <td>ERP connector writes clean shipment job into forwarder's ERP + logs immutable audit trail</td>
+            <td><strong>1-Click Sign-Off</strong></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- SECTION 4: CONSISTENT PRICING, ROADMAP, HONEST MARGINS & SECURITY -->
+    <section class="section page-break">
+      <h2>4. Consistent Pricing, Honest Margins, Security &amp; Defensibility</h2>
+
+      <h3>Consistent Pricing Schedule (Single Model Across All Phases)</h3>
+      <p>
+        <strong>$500/month platform minimum</strong> (covers the first 50 shipments/month) + <strong>$8 per additional shipment</strong>. A typical mid-sized forwarder running 150–250 shipments/month pays <strong>$1,300–$2,100/month</strong> (blended revenue of <strong>~$8.50–$10.00/shipment</strong>).
+      </p>
+
+      <h3>Sequenced Roadmap, Consistent Revenue Math &amp; Fully-Loaded Gross Margins</h3>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:16%;">Phase &amp; Timeline</th>
+            <th style="width:30%;">Strictly Sequenced Scope</th>
+            <th style="width:17%;">Monthly Volume</th>
+            <th style="width:17%;">Consistent MRR</th>
+            <th style="width:20%;">Costs &amp; Honest Gross Margin</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Phase 1: Backtest</strong><br />Weeks 1–10</td>
+            <td>Written NDA/data permission + lean MVP + <strong>100 consecutive shipments + known-failure set</strong> (1–2 forwarders)</td>
+            <td>100 consecutive + failure set + pilot runs</td>
+            <td><strong>$0 – $1.5K MRR</strong><br /><em>0–2 design partners</em></td>
+            <td><strong>$50–$150/mo infra</strong><br /><em>Founder-led validation</em></td>
+          </tr>
+          <tr>
+            <td><strong>Phase 2: Prod v1</strong><br />Months 3–6</td>
+            <td>Full 4-step loop: Email + WhatsApp PDFs, Next.js PDF-crop UI, Postgres RLS, Auto-Chase, <strong>1 ERP connector</strong></td>
+            <td><strong>1,200 – 2,200</strong> shipments/mo<br /><em>(8–15 forwarders)</em></td>
+            <td><strong>$11K – $22K MRR</strong><br /><em>(~$9–$10 blended)</em></td>
+            <td>$350–$800/mo infra<br /><strong>~60–68% loaded GM</strong><br /><em>(incl. onboarding &amp; QA)</em></td>
+          </tr>
+          <tr>
+            <td><strong>Phase 3: Scale</strong><br />Months 7–18</td>
+            <td>Temporal multi-day chase workflows, 2nd &amp; 3rd ERP connectors, <strong>SOC 2 Type II</strong>, regional AWS/GCP</td>
+            <td><strong>8,000 – 15,000</strong> shipments/mo<br /><em>(50–80 forwarders)</em></td>
+            <td><strong>$68K – $150K MRR</strong><br /><em>(8K&times;$8.50 – 15K&times;$10)</em></td>
+            <td>$2.5K–$5K/mo infra<br /><strong>~68–76% loaded GM</strong><br /><em>(incl. support &amp; ERP eng.)</em></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="callout">
+        <strong>Honest Fully-Loaded Gross Margin Breakdown:</strong> Raw compute/OCR/LLM/WhatsApp API cost is <strong>~$0.15–$0.35 per shipment (~3–4% of revenue)</strong>, but Service-as-a-Software carries real delivery costs: <strong>(1) customer/shipper onboarding (~10–12%)</strong>, <strong>(2) maintaining ERP connectors across Logi-Sys/Fresa/CargoWise updates (~6–8%)</strong>, and <strong>(3) human exception support &amp; QA (~5–8%)</strong>. That yields an honest <strong>65–76% fully-loaded Year-1 gross margin</strong>, expanding toward <strong>78–82% in Year 2+</strong>.
+      </div>
+
+      <div class="grid-2">
+        <div class="card green">
+          <h4>Security Hygiene (Phase 1–2) → SOC 2 (Phase 3)</h4>
+          <ul>
+            <li><strong>Written Permission First:</strong> Explicit NDA + data retention &amp; deletion policy before ingesting any client shipment files.</li>
+            <li><strong>Zero Data Retention (ZDR):</strong> Commercial LLM APIs with training strictly disabled so shipper lists &amp; rates stay private.</li>
+            <li><strong>Tenant Isolation &amp; Vault:</strong> Postgres RLS (<code>workspace_id</code>), Cloudflare R2/S3 AES-256 encryption, &amp; 5-min signed PDF URLs.</li>
+            <li><strong>SOC 2 Type II:</strong> Deferred cleanly to Phase 3 once enterprise accounts require formal certification.</li>
+          </ul>
+        </div>
+
+        <div class="card purple">
+          <h4>Why 10x Better AI Models Make Us Stronger</h4>
+          <ul>
+            <li><strong>Swappable Model Router (<code>llm_router.py</code>):</strong> Dropping in next year's stronger multimodal models cuts human review minutes &amp; false alarms automatically.</li>
+            <li><strong>Un-Absorbable Moat:</strong> Frontier labs will not maintain Logi-Sys/Fresa/CargoWise connectors, corridor rules, or multi-day shipper/carrier chasing loops.</li>
+            <li><strong>Compounding Ground Truth:</strong> Every calibrated backtest and verified shipment improves extraction reliability generic tools lack.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer">
+        <span><strong>SupplyOps AI</strong> — Architecture Blueprint v2.1 (Statistically Audited &amp; Final)</span>
+        <span>30 December 2026 • Ready for Customer Discovery</span>
+      </div>
+    </section>
+  </div>
+</body>
+</html>
